@@ -1,7 +1,7 @@
 import { UserStats } from './user'
 import { SessionSummary } from './session'
 
-export type AchievementCategory = 'progress' | 'skill' | 'streak' | 'mastery' | 'social'
+export type AchievementCategory = 'progress' | 'skill' | 'streak' | 'mastery' | 'social' | 'special'
 
 export type AchievementRarity = 'common' | 'rare' | 'epic' | 'legendary'
 

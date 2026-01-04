@@ -4,25 +4,35 @@ import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { X } from 'lucide-react-native'
 import { colors, spacing, textStyles } from '@/core/theme'
-import { Card } from '@/types'
+import { Card, UserAchievement } from '@/types'
 import { useStore } from '@/store/slices'
 import { deckService } from '@/features/deck/deckService'
 import { historyService } from '@/features/history/historyService'
+import { achievementService } from '@/features/gamification/achievementService'
 import { calculateXP } from '@/features/gamification/xpCalculator'
 import { GAME_CONFIG } from '@/constants/config'
 import { SwipeCard } from '@/components/game/SwipeCard'
 import { ComboCounter } from '@/components/game/ComboCounter'
+import { LivesHUD } from '@/components/game/LiveHUD'
+import { AchievementUnlockModal } from '@/components/game/AchievementUnlockModal'
 import { useSounds } from '@/core/hooks/useSounds'
+import { useScreenShake } from '@/core/hooks/useScreenShake'
 import { logger } from '@/utils/logger'
 
 export default function SwipeGameScreen() {
   const router = useRouter()
   const { play } = useSounds()
+  const { trigger: triggerShake, animatedStyle: shakeStyle } = useScreenShake()
 
   const loadout = useStore((state) => state.loadout)
   const comboCount = useStore((state) => state.comboCount)
+  const hardcoreMode = useStore((state) => state.hardcoreMode)
+  const livesRemaining = useStore((state) => state.livesRemaining)
+  const maxLives = useStore((state) => state.maxLives)
+
   const incrementCombo = useStore((state) => state.incrementCombo)
   const resetCombo = useStore((state) => state.resetCombo)
+  const loseLife = useStore((state) => state.loseLife)
   const addXP = useStore((state) => state.addXP)
   const updateSessionStats = useStore((state) => state.updateSessionStats)
 
@@ -30,10 +40,19 @@ export default function SwipeGameScreen() {
   const [currentCardIndex, setCurrentCardIndex] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [unlockedAchievement, setUnlockedAchievement] = useState<UserAchievement | null>(null)
+  const [showAchievementModal, setShowAchievementModal] = useState(false)
 
   useEffect(() => {
     loadCards()
   }, [])
+
+  useEffect(() => {
+    // End session if no lives in hardcore mode
+    if (hardcoreMode && livesRemaining === 0) {
+      handleSessionEnd()
+    }
+  }, [livesRemaining, hardcoreMode])
 
   const loadCards = async (): Promise<void> => {
     if (!loadout) {
@@ -82,6 +101,46 @@ export default function SwipeGameScreen() {
     }
   }
 
+  const checkAchievements = async (): Promise<void> => {
+    try {
+      const userId = 'default_user' // TODO: Get from auth
+
+      // Get current stats (simplified - should come from profileService)
+      const stats = {
+        totalSessions: 1,
+        totalCardsSwiped: currentCardIndex + 1,
+        totalCorrect: 0, // Should track this
+        totalWrong: 0,
+        accuracy: 0,
+        bestCombo: comboCount,
+        currentStreak: 0,
+        longestStreak: 0,
+        averageSessionDuration: 0,
+        topLanguages: [],
+        topicMastery: [],
+      }
+
+      const newAchievements = await achievementService.checkAchievements(userId, stats)
+
+      if (newAchievements.length > 0) {
+        // Show first achievement (can queue multiple later)
+        const achievement = newAchievements[0]
+        setUnlockedAchievement(achievement)
+        setShowAchievementModal(true)
+
+        // Award XP
+        addXP(achievement.xpReward)
+
+        logger.info('Achievement unlocked', {
+          achievementId: achievement.achievementId,
+          xpReward: achievement.xpReward,
+        })
+      }
+    } catch (error) {
+      logger.error('Failed to check achievements', { error })
+    }
+  }
+
   const handleSwipeRight = (): void => {
     // Correct answer
     play('correct')
@@ -95,7 +154,7 @@ export default function SwipeGameScreen() {
     })
 
     addXP(xp)
-
+    checkAchievements()
     proceedToNext()
   }
 
@@ -104,22 +163,37 @@ export default function SwipeGameScreen() {
     play('wrong')
     resetCombo()
 
-    updateSessionStats({ wrong: 1 })
+    // Lose life in hardcore mode
+    if (hardcoreMode) {
+      loseLife()
+      triggerShake()
+    }
 
+    updateSessionStats({ wrong: 1 })
     proceedToNext()
   }
 
   const proceedToNext = (): void => {
     if (currentCardIndex >= cards.length - 1) {
       // Session complete
-      router.replace('/game/summary')
+      handleSessionEnd()
     } else {
       setCurrentCardIndex((prev) => prev + 1)
     }
   }
 
+  const handleSessionEnd = (): void => {
+    checkAchievements()
+    router.replace('/game/summary')
+  }
+
   const handleClose = (): void => {
     router.back()
+  }
+
+  const handleAchievementModalClose = (): void => {
+    setShowAchievementModal(false)
+    setUnlockedAchievement(null)
   }
 
   if (isLoading) {
@@ -151,17 +225,34 @@ export default function SwipeGameScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.content}>
+      <View style={[styles.content, shakeStyle]}>
         {/* Header */}
         <View style={styles.header}>
           <Pressable onPress={handleClose} style={styles.closeButton}>
             <X size={24} color={colors.foreground.primary} />
           </Pressable>
-          <Text style={textStyles.bodyBase}>
-            {currentCardIndex + 1} / {cards.length}
-          </Text>
-          <ComboCounter combo={comboCount} />
+
+          <View style={styles.headerCenter}>
+            <Text style={textStyles.bodyBase}>
+              {currentCardIndex + 1} / {cards.length}
+            </Text>
+          </View>
+
+          <View style={styles.headerRight}>
+            <LivesHUD
+              livesRemaining={livesRemaining}
+              maxLives={maxLives}
+              hardcoreMode={hardcoreMode}
+            />
+          </View>
         </View>
+
+        {/* Combo Counter */}
+        {comboCount > 0 && (
+          <View style={styles.comboContainer}>
+            <ComboCounter combo={comboCount} />
+          </View>
+        )}
 
         {/* Progress Bar */}
         <View style={styles.progressBar}>
@@ -185,6 +276,13 @@ export default function SwipeGameScreen() {
         {/* Instructions */}
         <Text style={styles.instructions}>Swipe or use arrow keys</Text>
       </View>
+
+      {/* Achievement Unlock Modal */}
+      <AchievementUnlockModal
+        achievement={unlockedAchievement}
+        visible={showAchievementModal}
+        onClose={handleAchievementModalClose}
+      />
     </SafeAreaView>
   )
 }
@@ -206,6 +304,18 @@ const styles = StyleSheet.create({
   },
   closeButton: {
     padding: spacing[2],
+    width: 40,
+  },
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  headerRight: {
+    width: 120,
+    alignItems: 'flex-end',
+  },
+  comboContainer: {
+    alignItems: 'center',
   },
   progressBar: {
     height: 4,

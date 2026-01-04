@@ -2,7 +2,15 @@ import { useEffect, useRef } from 'react'
 import { Audio } from 'expo-av'
 import { useStore } from '@/store/slices'
 
-type SoundType = 'swipe' | 'correct' | 'wrong' | 'combo' | 'fire_mode' | 'level_up' | 'button'
+type SoundType =
+  | 'swipe'
+  | 'correct'
+  | 'wrong'
+  | 'combo'
+  | 'fire_mode'
+  | 'level_up'
+  | 'button'
+  | 'achievement_unlock'
 
 const SOUND_FILES: Record<SoundType, number> = {
   swipe: require('@/assets/sounds/swipe_whoosh.mp3'),
@@ -12,6 +20,7 @@ const SOUND_FILES: Record<SoundType, number> = {
   fire_mode: require('@/assets/sounds/fire_mode.mp3'),
   level_up: require('@/assets/sounds/level_up.mp3'),
   button: require('@/assets/sounds/button_click.mp3'),
+  achievement_unlock: require('@/assets/sounds/achievement_unlock.mp3'),
 }
 
 export function useSounds() {

@@ -9,14 +9,24 @@ export interface GameSlice {
   isFireMode: boolean
   isSessionActive: boolean
 
+  // Lives System
+  hardcoreMode: boolean
+  livesRemaining: number
+  maxLives: number
+
   addXP: (amount: number) => void
   setLevel: (level: number) => void
   incrementCombo: () => void
   resetCombo: () => void
   updateSessionStats: (stats: Partial<SessionStats>) => void
-  startSession: () => void
+  startSession: (hardcore?: boolean) => void
   endSession: () => void
   resetGame: () => void
+
+  // Lives System Actions
+  toggleHardcoreMode: () => void
+  loseLife: () => void
+  resetLives: () => void
 }
 
 const initialState = {
@@ -31,6 +41,11 @@ const initialState = {
   },
   isFireMode: false,
   isSessionActive: false,
+
+  // Lives System
+  hardcoreMode: false,
+  livesRemaining: 3,
+  maxLives: 3,
 }
 
 export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set) => ({
@@ -80,9 +95,11 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set)
     }))
   },
 
-  startSession: () => {
+  startSession: (hardcore = false) => {
     set({
       isSessionActive: true,
+      hardcoreMode: hardcore,
+      livesRemaining: hardcore ? 3 : 0,
       sessionStats: {
         correct: 0,
         wrong: 0,
@@ -97,10 +114,38 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set)
   endSession: () => {
     set({
       isSessionActive: false,
+      livesRemaining: 3,
     })
   },
 
   resetGame: () => {
     set(initialState)
+  },
+
+  // Lives System Actions
+  toggleHardcoreMode: () => {
+    set((state) => ({
+      hardcoreMode: !state.hardcoreMode,
+    }))
+  },
+
+  loseLife: () => {
+    set((state) => {
+      if (!state.hardcoreMode) return state
+
+      const newLives = Math.max(0, state.livesRemaining - 1)
+
+      return {
+        livesRemaining: newLives,
+        // Session should end if no lives remaining
+        isSessionActive: newLives > 0,
+      }
+    })
+  },
+
+  resetLives: () => {
+    set((state) => ({
+      livesRemaining: state.maxLives,
+    }))
   },
 })
