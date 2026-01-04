@@ -13,14 +13,14 @@ type SoundType =
   | 'achievement_unlock'
 
 const SOUND_FILES: Record<SoundType, number> = {
-  swipe: require('@/assets/sounds/swipe_whoosh.mp3'),
-  correct: require('@/assets/sounds/correct_pop.mp3'),
-  wrong: require('@/assets/sounds/wrong_buzz.mp3'),
-  combo: require('@/assets/sounds/combo_ping.mp3'),
-  fire_mode: require('@/assets/sounds/fire_mode.mp3'),
-  level_up: require('@/assets/sounds/level_up.mp3'),
-  button: require('@/assets/sounds/button_click.mp3'),
-  achievement_unlock: require('@/assets/sounds/achievement_unlock.mp3'),
+  swipe: require('../../../assets/sounds/swipe.wav'),
+  correct: require('../../../assets/sounds/correct.mp3'),
+  wrong: require('../../../assets/sounds/wrong.mp3'),
+  combo: require('../../../assets/sounds/combo.wav'),
+  fire_mode: require('../../../assets/sounds/fire_mode.wav'),
+  level_up: require('../../../assets/sounds/levelup.mp3'),
+  button: require('../../../assets/sounds/button_click.wav'),
+  achievement_unlock: require('../../../assets/sounds/achievement_unlock.mp3'),
 }
 
 export function useSounds() {
