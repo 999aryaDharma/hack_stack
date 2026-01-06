@@ -1,20 +1,19 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native'
 import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { X } from 'lucide-react-native'
 import { colors, spacing, textStyles } from '@/core/theme'
-import { Card, UserAchievement } from '@/types'
+import { Card } from '@/types'
 import { useStore } from '@/store/slices'
 import { deckService } from '@/features/deck/deckService'
 import { historyService } from '@/features/history/historyService'
-import { achievementService } from '@/features/gamification/achievementService'
+import { dungeonService } from '@/features/dungeon/dungeonService'
 import { calculateXP } from '@/features/gamification/xpCalculator'
 import { GAME_CONFIG } from '@/constants/config'
-import { SwipeCard } from '@/components/game/SwipeCard'
+import { CardRouter } from '@/components/game/CardRouter'
 import { ComboCounter } from '@/components/game/ComboCounter'
 import { LivesHUD } from '@/components/game/LiveHUD'
-import { AchievementUnlockModal } from '@/components/game/AchievementUnlockModal'
 import { useSounds } from '@/core/hooks/useSounds'
 import { useScreenShake } from '@/core/hooks/useScreenShake'
 import { logger } from '@/utils/logger'
@@ -40,15 +39,13 @@ export default function SwipeGameScreen() {
   const [currentCardIndex, setCurrentCardIndex] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [unlockedAchievement, setUnlockedAchievement] = useState<UserAchievement | null>(null)
-  const [showAchievementModal, setShowAchievementModal] = useState(false)
+  const [isProcessingSwipe, setIsProcessingSwipe] = useState(false)
 
   useEffect(() => {
     loadCards()
   }, [])
 
   useEffect(() => {
-    // End session if no lives in hardcore mode
     if (hardcoreMode && livesRemaining === 0) {
       handleSessionEnd()
     }
@@ -56,6 +53,7 @@ export default function SwipeGameScreen() {
 
   const loadCards = async (): Promise<void> => {
     if (!loadout) {
+      logger.warn('No loadout found, redirecting back')
       router.back()
       return
     }
@@ -64,126 +62,116 @@ export default function SwipeGameScreen() {
       setIsLoading(true)
       setError(null)
 
-      // Try cache first
-      const cached = await deckService.getCachedCards(loadout, loadout.sessionLength)
+      logger.info('Loading cards with loadout', { loadout })
+      const loadedCards = await deckService.loadCards(loadout)
 
-      if (cached.length >= loadout.sessionLength) {
-        setCards(cached)
-        logger.info('Using cached cards', { count: cached.length })
-      } else {
-        // Generate new cards
-        const generated = await deckService.generateNewCards(loadout, loadout.sessionLength)
-        setCards(generated)
+      if (loadedCards.length === 0) {
+        throw new Error('No cards available for this loadout')
+      }
 
-        // Save to history
-        for (const card of generated) {
+      setCards(loadedCards)
+      logger.info('Cards loaded successfully', { count: loadedCards.length })
+
+      // Save cards to history
+      for (const card of loadedCards) {
+        try {
           await historyService.saveCard(card)
+        } catch (historyError) {
+          logger.warn('Failed to save card to history', { error: historyError, cardId: card.id })
         }
-
-        logger.info('Generated new cards', { count: generated.length })
       }
     } catch (err) {
       logger.error('Failed to load cards', { error: err })
-      setError('Failed to load cards. Please try again.')
-
-      // Fallback to bundled cards
-      try {
-        const bundled = await deckService.getBundledCards(loadout, loadout.sessionLength)
-        if (bundled.length > 0) {
-          setCards(bundled)
-          setError(null)
-        }
-      } catch {
-        // Unable to load any cards
-      }
+      setError(err instanceof Error ? err.message : 'Failed to load cards. Please try again.')
     } finally {
       setIsLoading(false)
     }
   }
 
-  const checkAchievements = async (): Promise<void> => {
+  const handleSwipeRight = async (): Promise<void> => {
+    if (isProcessingSwipe) return
+    setIsProcessingSwipe(true)
+
     try {
-      const userId = 'default_user' // TODO: Get from auth
+      play('correct')
+      incrementCombo()
 
-      // Get current stats (simplified - should come from profileService)
-      const stats = {
-        totalSessions: 1,
-        totalCardsSwiped: currentCardIndex + 1,
-        totalCorrect: 0, // Should track this
-        totalWrong: 0,
-        accuracy: 0,
-        bestCombo: comboCount,
-        currentStreak: 0,
-        longestStreak: 0,
-        averageSessionDuration: 0,
-        topLanguages: [],
-        topicMastery: [],
-      }
+      const xp = calculateXP({
+        baseXP: GAME_CONFIG.BASE_XP,
+        combo: comboCount,
+        difficulty: loadout?.difficulty || 'mixed',
+        isSpeedBonus: false,
+      })
 
-      const newAchievements = await achievementService.checkAchievements(userId, stats)
+      addXP(xp)
+      logger.debug('Swipe right - Correct', { xp, combo: comboCount })
 
-      if (newAchievements.length > 0) {
-        // Show first achievement (can queue multiple later)
-        const achievement = newAchievements[0]
-        setUnlockedAchievement(achievement)
-        setShowAchievementModal(true)
-
-        // Award XP
-        addXP(achievement.xpReward)
-
-        logger.info('Achievement unlocked', {
-          achievementId: achievement.achievementId,
-          xpReward: achievement.xpReward,
-        })
-      }
-    } catch (error) {
-      logger.error('Failed to check achievements', { error })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      proceedToNext()
+    } finally {
+      setIsProcessingSwipe(false)
     }
   }
 
-  const handleSwipeRight = (): void => {
-    // Correct answer
-    play('correct')
-    incrementCombo()
+  const handleSwipeLeft = async (): Promise<void> => {
+    if (isProcessingSwipe) return
+    setIsProcessingSwipe(true)
 
-    const xp = calculateXP({
-      baseXP: GAME_CONFIG.BASE_XP,
-      combo: comboCount,
-      difficulty: loadout?.difficulty || 'mixed',
-      isSpeedBonus: false,
-    })
+    try {
+      play('wrong')
+      resetCombo()
 
-    addXP(xp)
-    checkAchievements()
-    proceedToNext()
-  }
+      // Add to Dungeon (SRS)
+      const currentCard = cards[currentCardIndex]
+      if (currentCard) {
+        try {
+          await dungeonService.addToDungeon(currentCard)
+        } catch (error) {
+          logger.warn('Failed to add wrong card to dungeon', { error, cardId: currentCard.id })
+        }
+      }
 
-  const handleSwipeLeft = (): void => {
-    // Wrong answer or "Don't know"
-    play('wrong')
-    resetCombo()
+      if (hardcoreMode) {
+        loseLife()
+        triggerShake()
+      }
 
-    // Lose life in hardcore mode
-    if (hardcoreMode) {
-      loseLife()
-      triggerShake()
+      updateSessionStats({ wrong: 1 })
+      logger.debug('Swipe left - Wrong', { hardcoreMode, livesRemaining })
+
+      await new Promise((resolve) => setTimeout(resolve, 300))
+
+      if (hardcoreMode && livesRemaining - 1 <= 0) {
+        handleSessionEnd()
+      } else {
+        proceedToNext()
+      }
+    } finally {
+      setIsProcessingSwipe(false)
     }
-
-    updateSessionStats({ wrong: 1 })
-    proceedToNext()
   }
 
   const proceedToNext = (): void => {
-    if (currentCardIndex >= cards.length - 1) {
-      // Session complete
+    const nextIndex = currentCardIndex + 1
+    logger.debug('Proceeding to next card', {
+      currentIndex: currentCardIndex,
+      nextIndex,
+      totalCards: cards.length,
+    })
+
+    if (nextIndex >= cards.length) {
+      logger.info('Session complete')
       handleSessionEnd()
     } else {
-      setCurrentCardIndex((prev) => prev + 1)
+      setCurrentCardIndex(nextIndex)
     }
   }
 
   const handleSessionEnd = (): void => {
-    checkAchievements()
+    logger.info('Ending session', {
+      cardsCompleted: currentCardIndex + 1,
+      totalCards: cards.length,
+    })
     router.replace('/game/summary')
   }
 
@@ -191,17 +179,12 @@ export default function SwipeGameScreen() {
     router.back()
   }
 
-  const handleAchievementModalClose = (): void => {
-    setShowAchievementModal(false)
-    setUnlockedAchievement(null)
-  }
-
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.neon.green} />
-          <Text style={textStyles.bodyBase}>Generating cards...</Text>
+          <Text style={textStyles.bodyBase}>Loading cards...</Text>
         </View>
       </SafeAreaView>
     )
@@ -216,12 +199,16 @@ export default function SwipeGameScreen() {
           <Pressable style={styles.retryButton} onPress={loadCards}>
             <Text style={styles.retryText}>Retry</Text>
           </Pressable>
+          <Pressable style={styles.backButton} onPress={() => router.back()}>
+            <Text style={styles.backButtonText}>Go Back</Text>
+          </Pressable>
         </View>
       </SafeAreaView>
     )
   }
 
   const currentCard = cards[currentCardIndex]
+  const progress = ((currentCardIndex + 1) / cards.length) * 100
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -256,17 +243,12 @@ export default function SwipeGameScreen() {
 
         {/* Progress Bar */}
         <View style={styles.progressBar}>
-          <View
-            style={[
-              styles.progressFill,
-              { width: `${((currentCardIndex + 1) / cards.length) * 100}%` },
-            ]}
-          />
+          <View style={[styles.progressFill, { width: `${progress}%` }]} />
         </View>
 
         {/* Card */}
-        <View style={styles.cardContainer}>
-          <SwipeCard
+        <View style={styles.cardContainer} key={currentCard.id}>
+          <CardRouter
             card={currentCard}
             onSwipeLeft={handleSwipeLeft}
             onSwipeRight={handleSwipeRight}
@@ -274,15 +256,8 @@ export default function SwipeGameScreen() {
         </View>
 
         {/* Instructions */}
-        <Text style={styles.instructions}>Swipe or use arrow keys</Text>
+        <Text style={styles.instructions}>Swipe to answer</Text>
       </View>
-
-      {/* Achievement Unlock Modal */}
-      <AchievementUnlockModal
-        achievement={unlockedAchievement}
-        visible={showAchievementModal}
-        onClose={handleAchievementModalClose}
-      />
     </SafeAreaView>
   )
 }
@@ -360,5 +335,18 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: colors.background.primary,
+  },
+  backButton: {
+    paddingHorizontal: spacing[6],
+    paddingVertical: spacing[3],
+    backgroundColor: colors.background.secondary,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  backButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.foreground.primary,
   },
 })

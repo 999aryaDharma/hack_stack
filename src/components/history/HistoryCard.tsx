@@ -12,9 +12,10 @@ import { Badge } from '@/components/ui/Badge'
 
 interface HistoryCardProps {
   card: Card
+  onPress?: () => void
 }
 
-export function HistoryCard({ card }: HistoryCardProps) {
+export function HistoryCard({ card, onPress }: HistoryCardProps) {
   const [isFlipped, setIsFlipped] = useState(false)
   const rotateValue = useSharedValue(0)
 
@@ -25,6 +26,14 @@ export function HistoryCard({ card }: HistoryCardProps) {
       stiffness: 80,
     })
     setIsFlipped(!isFlipped)
+  }
+
+  const handlePress = (): void => {
+    if (onPress) {
+      onPress()
+    } else {
+      handleFlip()
+    }
   }
 
   const frontAnimatedStyle = useAnimatedStyle(() => {
@@ -74,7 +83,7 @@ export function HistoryCard({ card }: HistoryCardProps) {
   }
 
   return (
-    <Pressable onPress={handleFlip} style={styles.container}>
+    <Pressable onPress={handlePress} style={styles.container}>
       <View style={styles.cardWrapper}>
         <Animated.View style={[styles.card, styles.cardFront, frontAnimatedStyle]}>
           <View style={styles.header}>

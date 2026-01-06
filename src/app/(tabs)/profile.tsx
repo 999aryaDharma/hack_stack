@@ -2,87 +2,50 @@ import { useState, useEffect } from 'react'
 import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native'
 import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { Settings, Trophy } from 'lucide-react-native'
+import { Settings, Trophy, BookOpen } from 'lucide-react-native'
 import { colors, spacing, textStyles } from '@/core/theme'
 import { useStore } from '@/store/slices'
-import { MasteryProgress, OverallMastery } from '@/components/game/MasteryVisualization'
+import { sessionService } from '@/features/deck/sessionService'
 import { logger } from '@/utils/logger'
-
-interface TopicMasteryData {
-  language: string
-  topic: string
-  masteryScore: number
-  cardsReviewed: number
-  lastPracticed: number
-}
 
 export default function ProfileScreen() {
   const router = useRouter()
   const currentXP = useStore((state) => state.currentXP)
   const currentLevel = useStore((state) => state.currentLevel)
 
-  const [topicMastery, setTopicMastery] = useState<TopicMasteryData[]>([])
-  const [overallScore, setOverallScore] = useState(0)
+  const [stats, setStats] = useState({
+    totalSessions: 0,
+    totalCards: 0,
+    totalCorrect: 0,
+    averageAccuracy: 0,
+    averageDuration: 0,
+  })
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    loadMasteryData()
+    loadStats()
   }, [])
 
-  const loadMasteryData = async (): Promise<void> => {
+  const loadStats = async (): Promise<void> => {
     try {
       setLoading(true)
-
-      // TODO: Fetch from database
-      // This is mock data for now
-      const mockData: TopicMasteryData[] = [
-        {
-          language: 'JavaScript',
-          topic: 'Arrays',
-          masteryScore: 85,
-          cardsReviewed: 45,
-          lastPracticed: Date.now() - 1000 * 60 * 60 * 24, // 1 day ago
-        },
-        {
-          language: 'JavaScript',
-          topic: 'Closures',
-          masteryScore: 72,
-          cardsReviewed: 32,
-          lastPracticed: Date.now() - 1000 * 60 * 60 * 24 * 3, // 3 days ago
-        },
-        {
-          language: 'Python',
-          topic: 'Async/Await',
-          masteryScore: 65,
-          cardsReviewed: 28,
-          lastPracticed: Date.now() - 1000 * 60 * 60 * 24 * 7, // 1 week ago
-        },
-        {
-          language: 'TypeScript',
-          topic: 'Generics',
-          masteryScore: 45,
-          cardsReviewed: 18,
-          lastPracticed: Date.now() - 1000 * 60 * 60 * 24 * 14, // 2 weeks ago
-        },
-      ]
-
-      setTopicMastery(mockData)
-
-      // Calculate overall score
-      const totalScore = mockData.reduce((sum, item) => sum + item.masteryScore, 0)
-      const avgScore = mockData.length > 0 ? Math.round(totalScore / mockData.length) : 0
-      setOverallScore(avgScore)
-
-      logger.info('Mastery data loaded', { topicCount: mockData.length, overallScore: avgScore })
+      const userId = 'default_user'
+      const sessionStats = await sessionService.getSessionStats(userId)
+      setStats(sessionStats)
+      logger.info('Profile stats loaded', { stats: sessionStats })
     } catch (error) {
-      logger.error('Failed to load mastery data', { error })
+      logger.error('Failed to load profile stats', { error })
     } finally {
       setLoading(false)
     }
   }
 
-  const masteredTopics = topicMastery.filter((t) => t.masteryScore >= 90).length
-  const totalTopics = topicMastery.length
+  const getXPForNextLevel = (): number => {
+    return Math.floor(100 * Math.pow(currentLevel + 1, 1.5))
+  }
+
+  const xpForNextLevel = getXPForNextLevel()
+  const xpProgress = currentXP > 0 ? (currentXP / xpForNextLevel) * 100 : 0
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -105,81 +68,57 @@ export default function ProfileScreen() {
 
           <View style={styles.xpBar}>
             <View style={styles.xpBarTrack}>
-              <View style={[styles.xpBarFill, { width: '65%' }]} />
+              <View style={[styles.xpBarFill, { width: `${xpProgress}%` }]} />
             </View>
-            <Text style={textStyles.caption}>{currentXP} / 3,162 XP</Text>
+            <Text style={textStyles.caption}>
+              {currentXP} / {xpForNextLevel} XP
+            </Text>
           </View>
-        </View>
-
-        {/* Overall Mastery */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={textStyles.displaySubtitle}>Overall Mastery</Text>
-            <Pressable onPress={() => router.push('/achievements')}>
-              <Trophy size={20} color={colors.neon.yellow} />
-            </Pressable>
-          </View>
-
-          <OverallMastery
-            overallScore={overallScore}
-            totalTopics={totalTopics}
-            masteredTopics={masteredTopics}
-          />
-        </View>
-
-        {/* Topic Mastery */}
-        <View style={styles.section}>
-          <Text style={textStyles.displaySubtitle}>Topic Progress</Text>
-
-          {loading ? (
-            <View style={styles.loadingContainer}>
-              <Text style={textStyles.bodySmall}>Loading mastery data...</Text>
-            </View>
-          ) : topicMastery.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={textStyles.bodyBase}>No topics practiced yet</Text>
-              <Text style={textStyles.bodySmall}>Start a session to track your progress</Text>
-            </View>
-          ) : (
-            <View style={styles.topicList}>
-              {topicMastery.map((item, index) => (
-                <MasteryProgress
-                  key={index}
-                  language={item.language}
-                  topic={item.topic}
-                  masteryScore={item.masteryScore}
-                  cardsReviewed={item.cardsReviewed}
-                  lastPracticed={item.lastPracticed}
-                  showDetails
-                />
-              ))}
-            </View>
-          )}
         </View>
 
         {/* Quick Stats */}
         <View style={styles.section}>
           <Text style={textStyles.displaySubtitle}>Statistics</Text>
 
-          <View style={styles.statsGrid}>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue}>7</Text>
-              <Text style={styles.statLabel}>Day Streak</Text>
+          {stats.totalSessions === 0 ? (
+            <View style={styles.emptyState}>
+              <BookOpen size={48} color={colors.foreground.tertiary} />
+              <Text style={textStyles.bodyBase}>No sessions completed yet</Text>
+              <Text style={textStyles.bodySmall}>Start playing to see your stats</Text>
             </View>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue}>87%</Text>
-              <Text style={styles.statLabel}>Avg Accuracy</Text>
+          ) : (
+            <View style={styles.statsGrid}>
+              <View style={styles.statCard}>
+                <Text style={styles.statValue}>{stats.totalSessions}</Text>
+                <Text style={styles.statLabel}>Sessions</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statValue}>{stats.averageAccuracy}%</Text>
+                <Text style={styles.statLabel}>Avg Accuracy</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statValue}>{stats.totalCards}</Text>
+                <Text style={styles.statLabel}>Total Cards</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statValue}>{stats.totalCorrect}</Text>
+                <Text style={styles.statLabel}>Correct</Text>
+              </View>
             </View>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue}>156</Text>
-              <Text style={styles.statLabel}>Total Sessions</Text>
-            </View>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue}>2.4k</Text>
-              <Text style={styles.statLabel}>Cards Swiped</Text>
-            </View>
-          </View>
+          )}
         </View>
+
+        {/* Achievements Button */}
+        <Pressable
+          style={styles.achievementsButton}
+          onPress={() => router.push('/game/achievement')}
+        >
+          <Trophy size={24} color={colors.neon.yellow} />
+          <View style={styles.achievementsContent}>
+            <Text style={styles.achievementsTitle}>Achievements</Text>
+            <Text style={styles.achievementsSubtitle}>View your unlocked achievements</Text>
+          </View>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   )
@@ -227,20 +166,8 @@ const styles = StyleSheet.create({
   section: {
     gap: spacing[3],
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  topicList: {
-    gap: spacing[3],
-  },
-  loadingContainer: {
-    padding: spacing[6],
-    alignItems: 'center',
-  },
   emptyState: {
-    padding: spacing[6],
+    padding: spacing[8],
     alignItems: 'center',
     gap: spacing[2],
     backgroundColor: colors.background.secondary,
@@ -269,6 +196,28 @@ const styles = StyleSheet.create({
     color: colors.neon.green,
   },
   statLabel: {
+    fontSize: 12,
+    color: colors.foreground.secondary,
+  },
+  achievementsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    backgroundColor: colors.background.secondary,
+    padding: spacing[4],
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  achievementsContent: {
+    flex: 1,
+  },
+  achievementsTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.foreground.primary,
+  },
+  achievementsSubtitle: {
     fontSize: 12,
     color: colors.foreground.secondary,
   },

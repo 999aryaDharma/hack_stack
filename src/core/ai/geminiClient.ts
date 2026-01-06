@@ -1,7 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { Card, GenerateRequest, CardContent } from '@/types'
 import { AI_CONFIG } from '@/constants/config'
-import { validateCard } from '@/utils/validation'
+import { validateCard, sanitizeCard } from '@/utils/validation'
 import { generateId, generateContentHash } from '@/utils/hash'
 import { logger } from '@/utils/logger'
 import { buildSystemPrompt, buildUserPrompt } from './prompts'
@@ -29,66 +29,66 @@ export class GeminiClient {
   private model: string
 
   constructor(apiKey: string) {
-    if (!apiKey) {
-      throw new Error('Gemini API key is required')
+    if (!apiKey || apiKey === 'your_api_key_here') {
+      logger.warn('Gemini API key not configured')
+      this.client = null as any
+    } else {
+      this.client = new GoogleGenerativeAI(apiKey)
     }
-    this.client = new GoogleGenerativeAI(apiKey)
     this.model = AI_CONFIG.MODEL
   }
 
   async generateCards(request: GenerateRequest, recentContents: string[] = []): Promise<Card[]> {
+    // Check if API key is configured
+    if (!this.client) {
+      logger.warn('Gemini API not configured, using bundled cards')
+      throw new Error('Gemini API not configured')
+    }
+
     logger.info('Generating cards with duplicate prevention', { request })
 
     try {
-      // Get recent content from history to avoid duplicates
       const historyContents = await this.getRecentContentsFromHistory(request)
       const allRecentContents = [...recentContents, ...historyContents]
 
-      const genAI = this.client.getGenerativeModel({ model: this.model })
-      const prompt = this.buildPrompt(request, allRecentContents)
-
-      const result = await genAI.generateContent({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: prompt }],
-          },
-        ],
+      const genAI = this.client.getGenerativeModel({
+        model: this.model,
         generationConfig: {
           temperature: AI_CONFIG.TEMPERATURE,
           topK: 40,
           topP: 0.95,
-          maxOutputTokens: AI_CONFIG.MAX_TOKENS,
         },
       })
+
+      const prompt = this.buildPrompt(request, allRecentContents)
+
+      const result = await genAI.generateContent(prompt)
+
+      if (!result.response) {
+        throw new Error('No response from Gemini API')
+      }
 
       const text = result.response.text()
       logger.debug('Received AI response', { textLength: text.length })
 
       const parsed = this.parseResponse(text)
-      const validated = await this.validateAndFilterDuplicates(parsed.cards)
+      const validated = await this.validateAndFilterDuplicates(parsed.cards, request)
 
       if (validated.length === 0) {
         logger.warn('No unique cards generated, retrying...')
-
-        // Retry once with more explicit duplicate prevention
         const retryPrompt = this.buildPromptWithStrictDuplicatePrevention(
           request,
           allRecentContents
         )
-        const retryResult = await genAI.generateContent({
-          contents: [{ role: 'user', parts: [{ text: retryPrompt }] }],
-          generationConfig: {
-            temperature: AI_CONFIG.TEMPERATURE + 0.1, // Slightly higher temperature for variety
-            topK: 40,
-            topP: 0.95,
-            maxOutputTokens: AI_CONFIG.MAX_TOKENS,
-          },
-        })
+        const retryResult = await genAI.generateContent(retryPrompt)
+
+        if (!retryResult.response) {
+          throw new Error('No response from Gemini API on retry')
+        }
 
         const retryText = retryResult.response.text()
         const retryParsed = this.parseResponse(retryText)
-        const retryValidated = await this.validateAndFilterDuplicates(retryParsed.cards)
+        const retryValidated = await this.validateAndFilterDuplicates(retryParsed.cards, request)
 
         if (retryValidated.length === 0) {
           throw new Error('Failed to generate unique cards after retry')
@@ -113,7 +113,6 @@ export class GeminiClient {
     try {
       const contents: string[] = []
 
-      // Get recent cards for each topic
       for (const topic of request.topics) {
         const recent = await historyService.getRecentCards(request.language, topic, 10)
         contents.push(...recent)
@@ -172,7 +171,10 @@ BE CREATIVE and AVOID ANY SIMILARITY to the above questions.`
     }
   }
 
-  private async validateAndFilterDuplicates(rawCards: RawCardData[]): Promise<Card[]> {
+  private async validateAndFilterDuplicates(
+    rawCards: RawCardData[],
+    request: GenerateRequest
+  ): Promise<Card[]> {
     const validCards: Card[] = []
     const now = Date.now()
     let duplicateCount = 0
@@ -191,9 +193,9 @@ BE CREATIVE and AVOID ANY SIMILARITY to the above questions.`
         const card: Card = {
           id: generateId(),
           type: rawCard.type as Card['type'],
-          language: rawCard.language,
+          language: request.language,
           topic: rawCard.topic,
-          difficulty: rawCard.difficulty as Card['difficulty'],
+          difficulty: request.difficulty,
           content,
           source: 'ai',
           aiModel: this.model,
@@ -208,26 +210,27 @@ BE CREATIVE and AVOID ANY SIMILARITY to the above questions.`
           timesWrong: 0,
         }
 
-        // Validate schema
         const validated = validateCard(card)
         if (!validated) {
           logger.warn('Card failed schema validation', { rawCard })
           continue
         }
 
-        // Check for duplicates
-        const contentHash = generateContentHash(validated)
+        // Sanitize to ensure length limits
+        const sanitized = sanitizeCard(validated)
+
+        const contentHash = generateContentHash(sanitized)
         const existing = await historyService.getCardByHash(contentHash)
 
         if (existing) {
           duplicateCount++
           logger.debug('Duplicate card detected', {
-            question: validated.content.question.substring(0, 50),
+            question: sanitized.content.question.substring(0, 50),
           })
           continue
         }
 
-        validCards.push(validated)
+        validCards.push(sanitized)
       } catch (error) {
         logger.warn('Skipping invalid card', { error, rawCard })
       }

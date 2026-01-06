@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   TextInput,
   ScrollView,
+  Modal,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Search, Calendar } from 'lucide-react-native'
@@ -25,6 +26,7 @@ export default function HistoryScreen() {
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null)
+  const [selectedCard, setSelectedCard] = useState<Card | null>(null)
 
   useEffect(() => {
     loadLanguages()
@@ -172,7 +174,28 @@ export default function HistoryScreen() {
     </View>
   )
 
-  const renderCard = ({ item }: { item: Card }): React.ReactElement => <HistoryCard card={item} />
+  const renderCard = ({ item }: { item: Card }): React.ReactElement => (
+    <HistoryCard card={item} onPress={() => setSelectedCard(item)} />
+  )
+
+  const renderDetailModal = (): React.ReactNode => (
+    <Modal
+      visible={!!selectedCard}
+      animationType="fade"
+      transparent={true}
+      onRequestClose={() => setSelectedCard(null)}
+    >
+      <View style={styles.modalOverlay}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setSelectedCard(null)} />
+        <View style={styles.modalContent}>
+          {selectedCard && <HistoryCard card={selectedCard} />}
+          <Pressable style={styles.closeButton} onPress={() => setSelectedCard(null)}>
+            <Text style={styles.closeButtonText}>Close</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  )
 
   const renderEmpty = (): React.ReactNode => (
     <View style={styles.emptyState}>
@@ -213,6 +236,8 @@ export default function HistoryScreen() {
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={renderEmpty}
         />
+
+        {renderDetailModal()}
       </View>
     </SafeAreaView>
   )
@@ -319,5 +344,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing[3],
     paddingVertical: spacing[12],
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    padding: spacing[4],
+  },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  modalContent: {
+    width: '100%',
+    maxHeight: '80%',
+    backgroundColor: colors.background.primary, // Or transparent if HistoryCard handles bg
+    borderRadius: 24,
+    // padding: spacing[4], // HistoryCard has padding
+    justifyContent: 'center',
+  },
+  closeButton: {
+    alignSelf: 'center',
+    marginTop: spacing[4],
+    paddingVertical: spacing[2],
+    paddingHorizontal: spacing[4],
+    backgroundColor: colors.background.secondary,
+    borderRadius: 12,
+  },
+  closeButtonText: {
+    color: colors.foreground.primary,
+    fontWeight: '600',
   },
 })

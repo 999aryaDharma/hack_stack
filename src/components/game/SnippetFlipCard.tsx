@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { View, Text, StyleSheet, Pressable, Dimensions } from 'react-native'
+import { View, Text, StyleSheet, Pressable, Dimensions, ScrollView } from 'react-native'
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -56,20 +56,16 @@ export function SnippetFlipCard({ card, onSwipeLeft, onSwipeRight }: SnippetFlip
 
       const velocityX = event.velocityX
 
-      // Swipe Right (I know this)
-      if (translateX.value > SWIPE_THRESHOLD || velocityX > 1000) {
-        trigger('medium')
-        translateX.value = withTiming(800, { duration: 300 })
-        runOnJS(onSwipeRight)()
-      }
-      // Swipe Left (Don't know)
-      else if (translateX.value < -SWIPE_THRESHOLD || velocityX < -1000) {
-        trigger('heavy')
-        translateX.value = withTiming(-800, { duration: 300 })
+      if (translateX.value < -SWIPE_THRESHOLD) {
+        // Swipe Left
+        translateX.value = withTiming(-SCREEN_WIDTH * 1.5)
         runOnJS(onSwipeLeft)()
-      }
-      // Snap back
-      else {
+      } else if (translateX.value > SWIPE_THRESHOLD) {
+        // Swipe Right
+        translateX.value = withTiming(SCREEN_WIDTH * 1.5)
+        runOnJS(onSwipeRight)()
+      } else {
+        // Snap back
         translateX.value = withTiming(0)
         translateY.value = withTiming(0)
       }
@@ -155,15 +151,17 @@ export function SnippetFlipCard({ card, onSwipeLeft, onSwipeRight }: SnippetFlip
               <Badge label={card.difficulty} color={getDifficultyColor()} />
             </View>
 
-            {/* Code block */}
-            <View style={styles.codeBlock}>
-              <Text style={styles.codeText}>{card.content.question}</Text>
-            </View>
+            <ScrollView contentContainerStyle={styles.scrollContent}>
+              {/* Code block */}
+              <View style={styles.codeBlock}>
+                <Text style={styles.codeText}>{card.content.question}</Text>
+              </View>
 
-            {/* Topic */}
-            <View style={styles.topicContainer}>
-              <Text style={styles.topicText}>{card.topic}</Text>
-            </View>
+              {/* Topic */}
+              <View style={styles.topicContainer}>
+                <Text style={styles.topicText}>{card.topic}</Text>
+              </View>
+            </ScrollView>
 
             {/* Tap to Flip Hint */}
             <Pressable style={styles.flipButton} onPress={handleFlip}>
@@ -184,17 +182,19 @@ export function SnippetFlipCard({ card, onSwipeLeft, onSwipeRight }: SnippetFlip
               </Pressable>
             </View>
 
-            {/* Answer */}
-            <View style={styles.answerBlock}>
-              <Text style={styles.answerLabel}>Output:</Text>
-              <Text style={styles.answerText}>{card.content.answer}</Text>
-            </View>
+            <ScrollView contentContainerStyle={styles.scrollContent}>
+              {/* Answer */}
+              <View style={styles.answerBlock}>
+                <Text style={styles.answerLabel}>Output:</Text>
+                <Text style={styles.answerText}>{card.content.answer}</Text>
+              </View>
 
-            {/* Explanation */}
-            <View style={styles.explanationBlock}>
-              <Text style={styles.explanationLabel}>Explanation:</Text>
-              <Text style={styles.explanationText}>{card.content.explanation}</Text>
-            </View>
+              {/* Explanation */}
+              <View style={styles.explanationBlock}>
+                <Text style={styles.explanationLabel}>Explanation:</Text>
+                <Text style={styles.explanationText}>{card.content.explanation}</Text>
+              </View>
+            </ScrollView>
 
             {/* Swipe hints */}
             <View style={styles.hintsRow}>
@@ -247,6 +247,9 @@ const styles = StyleSheet.create({
     padding: spacing[4],
     borderBottomWidth: 1,
     borderBottomColor: `${colors.border}50`,
+  },
+  scrollContent: {
+    flexGrow: 1,
   },
   codeBlock: {
     backgroundColor: colors.code.background,

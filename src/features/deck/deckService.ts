@@ -2,6 +2,7 @@ import { Card, Loadout } from '@/types'
 import { executeQuery } from '@/core/db/client'
 import { geminiClient } from '@/core/ai/geminiClient'
 import { CACHE_CONFIG } from '@/constants/config'
+import { getBundledCardsByLanguage } from '@/constants/bundledCards'
 import { logger } from '@/utils/logger'
 
 export class DeckService {
@@ -21,7 +22,6 @@ export class DeckService {
       `
 
       const params = [loadout.language, ...loadout.topics, sevenDaysAgo, limit]
-
       const rows = await executeQuery<any>(sql, params)
 
       return rows.map((row) => this.mapRowToCard(row))
@@ -33,6 +33,8 @@ export class DeckService {
 
   async generateNewCards(loadout: Loadout, count: number): Promise<Card[]> {
     try {
+      logger.info('Attempting to generate new cards', { loadout, count })
+
       const recentContents = await this.getRecentContents(loadout)
 
       const cards = await geminiClient.generateCards(
@@ -46,11 +48,51 @@ export class DeckService {
         recentContents
       )
 
-      await this.saveCards(cards)
+      if (cards.length > 0) {
+        await this.saveCards(cards)
+        logger.info('Successfully generated and saved cards', { count: cards.length })
+      }
 
       return cards
     } catch (error) {
       logger.error('Failed to generate new cards', { error })
+      throw error
+    }
+  }
+
+  async loadCards(loadout: Loadout): Promise<Card[]> {
+    try {
+      logger.info('Loading cards for loadout', { loadout })
+
+      // Try cache first
+      const cached = await this.getCachedCards(loadout, loadout.sessionLength)
+      if (cached.length >= loadout.sessionLength) {
+        logger.info('Using cached cards', { count: cached.length })
+        return cached
+      }
+
+      // Try generating new cards
+      try {
+        const generated = await this.generateNewCards(loadout, loadout.sessionLength)
+        if (generated.length >= CACHE_CONFIG.MIN_CACHE_SIZE) {
+          logger.info('Using generated cards', { count: generated.length })
+          return generated
+        }
+      } catch (genError) {
+        logger.warn('AI generation failed, falling back to bundled cards', { error: genError })
+      }
+
+      // Fallback to bundled cards
+      const bundled = await this.getBundledCards(loadout, loadout.sessionLength)
+      logger.info('Using bundled cards', { count: bundled.length })
+
+      if (bundled.length === 0) {
+        throw new Error('No cards available for this loadout')
+      }
+
+      return bundled
+    } catch (error) {
+      logger.error('Failed to load cards', { error })
       throw error
     }
   }
@@ -131,11 +173,16 @@ export class DeckService {
   }
 
   async getBundledCards(loadout: Loadout, limit: number): Promise<Card[]> {
-    const { getBundledCardsByLanguage } = await import('@/constants/bundledCards')
     const bundled = getBundledCardsByLanguage(loadout.language)
 
+    // Filter by topics if specified
+    const filtered =
+      loadout.topics.length > 0
+        ? bundled.filter((card) => loadout.topics.includes(card.topic))
+        : bundled
+
     // Shuffle and limit
-    const shuffled = bundled.sort(() => Math.random() - 0.5)
+    const shuffled = filtered.sort(() => Math.random() - 0.5)
     return shuffled.slice(0, limit)
   }
 
@@ -198,7 +245,6 @@ export class DeckService {
       `
 
       await executeQuery(sql, [thirtyDaysAgo])
-
       logger.info('Old cache cleared successfully')
     } catch (error) {
       logger.error('Failed to clear old cache', { error })

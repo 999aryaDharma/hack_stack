@@ -40,9 +40,8 @@ export const CACHE_CONFIG = {
 
 export const AI_CONFIG = {
   GEMINI_API_KEY: process.env.EXPO_PUBLIC_GEMINI_API_KEY || '',
-  MODEL: 'gemini-1.5-pro-latest',
+  MODEL: 'gemini-2.5-flash',
   TEMPERATURE: 0.7,
-  MAX_TOKENS: 2048,
   TIMEOUT_MS: 30000,
 } as const
 

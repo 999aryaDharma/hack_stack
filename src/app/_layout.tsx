@@ -43,6 +43,7 @@ export default function RootLayout() {
         setIsReady(true)
       } catch (error) {
         logger.error('Failed to initialize app', { error })
+        setIsReady(true) // Still set ready to allow app to open
       }
     }
 
@@ -66,7 +67,7 @@ export default function RootLayout() {
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="game" options={{ headerShown: false }} />
-        <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+        <Stack.Screen name="settings" options={{ headerShown: false, presentation: 'modal' }} />
       </Stack>
     </GestureHandlerRootView>
   )
